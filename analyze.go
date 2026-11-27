@@ -24,13 +24,13 @@ func New() Analyzer {
 }
 
 // Analyze runs the analyzer in the root dir and subfolders
-func (a Analyzer) Analyze(ctx context.Context, root string) error {
+func (a Analyzer) Analyze(ctx context.Context, root string) ([]domain.Finding, error) {
 	info, err := os.Stat(root)
 	if err != nil {
-		return fmt.Errorf("could not stat %q: %w", root, err)
+		return []domain.Finding{}, fmt.Errorf("could not stat %q: %w", root, err)
 	}
 	if !info.IsDir() {
-		return fmt.Errorf("%q is not a directory", root)
+		return []domain.Finding{}, fmt.Errorf("%q is not a directory", root)
 	}
 
 	var findings []domain.Finding
@@ -48,7 +48,7 @@ func (a Analyzer) Analyze(ctx context.Context, root string) error {
 		findings = append(findings, f...)
 	}
 	if !matched {
-		return fmt.Errorf("no supported language found in %q", root)
+		return findings, fmt.Errorf("no supported language found in %q", root)
 	}
 	slices.SortFunc(findings, func(a, b domain.Finding) int {
 		return cmp.Or(cmp.Compare(a.File, b.File), cmp.Compare(a.Line, b.Line), cmp.Compare(a.Column, b.Column))
@@ -56,11 +56,8 @@ func (a Analyzer) Analyze(ctx context.Context, root string) error {
 
 	for _, f := range findings {
 		if _, err := fmt.Println(f); err != nil {
-			return err
+			return findings, err
 		}
 	}
-	if len(findings) > 0 {
-		return fmt.Errorf("%d findings from static analyzer", len(findings))
-	}
-	return nil
+	return findings, nil
 }

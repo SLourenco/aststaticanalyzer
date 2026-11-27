@@ -1,13 +1,19 @@
 package golang
 
 import (
+	"fmt"
 	"go/ast"
 	"go/types"
+	"slices"
 	"strings"
 
 	"github.com/SLourenco/aststaticanalyzer/domain"
 	"golang.org/x/tools/go/packages"
 	"golang.org/x/tools/go/types/typeutil"
+)
+
+var (
+	heuristicLoggerFnNames = []string{"Trace", "Debug", "Info", "Warn", "Error"}
 )
 
 type staticLoggerRule struct {
@@ -55,8 +61,12 @@ func (s staticLoggerRule) findLogger(fn *types.Func) bool {
 		p = strings.TrimPrefix(p, "vendor/")
 	}
 
-	_, ok := s.supportedLoggers[p]
-	return ok
+	if _, ok := s.supportedLoggers[fmt.Sprintf("%s.%s", p, fn.Name())]; ok {
+		return ok
+	}
+
+	// Try to detect custom loggers
+	return strings.Contains(p, "/logger") && slices.Contains(heuristicLoggerFnNames, fn.Name())
 }
 
 // evaluateMessage checks if all arguments of a message are determined at compile time
@@ -82,18 +92,26 @@ func (s staticLoggerRule) evaluateMessage(info *types.Info, call *ast.CallExpr) 
 }
 
 func newStaticLoggerRule() staticLoggerRule {
+	loggers := map[string]bool{}
+	addLogger := func(pkg string, functions ...string) {
+		for _, f := range functions {
+			loggers[fmt.Sprintf("%s.%s", pkg, f)] = true
+		}
+	}
+
+	addLogger("fmt", "Print", "Println", "Printf", "Fprint", "Fprintln", "Fprintf")
+	addLogger("log", "Print", "Println", "Fatal", "Fatalln", "Panic", "Panicln", "Printf", "Fatalf", "Panicf")
+	addLogger("log/slog", "Debug", "Info", "Warn", "Error", "DebugContext", "InfoContext", "WarnContext", "ErrorContext", "Log", "LogAttrs")
+	addLogger("go.uber.org/zap", "Debug", "Info", "Warn", "Error", "DPanic", "Panic", "Fatal")
+	addLogger("github.com/go-logr/logr", "Info", "Error")
+	addLogger("github.com/sirupsen/logrus", "Trace", "Debug", "Info", "Print", "Warn", "Warning", "Error", "Fatal", "Panic")
+	addLogger("github.com/rs/zerolog", "Msg", "Msgf")
+	addLogger("k8s.io/klog/v2", "Info", "Warning", "Error", "Fatal", "Exit", "InfoS", "ErrorS")
+	addLogger("k8s.io/klog", "Info", "Warning", "Error", "Fatal", "Exit", "InfoS", "ErrorS")
+	addLogger("github.com/golang/glog", "Info", "Warning", "Error", "Fatal", "Exit", "InfoS", "ErrorS")
+	addLogger("github.com/hashicorp/go-hclog", "Trace", "Debug", "Info", "Warn", "Error")
+
 	return staticLoggerRule{
-		supportedLoggers: map[string]bool{
-			"log":                           true,
-			"log/slog":                      true,
-			"go.uber.org/zap":               true,
-			"github.com/go-logr/logr":       true,
-			"github.com/sirupsen/logrus":    true,
-			"github.com/rs/zerolog":         true,
-			"k8s.io/klog/v2":                true,
-			"k8s.io/klog":                   true,
-			"github.com/golang/glog":        true,
-			"github.com/hashicorp/go-hclog": true,
-		},
+		supportedLoggers: loggers,
 	}
 }
